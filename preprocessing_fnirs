@@ -1,0 +1,207 @@
+for subID = [1:81];% not ID 64 since the recording did not work.
+snirf = SnirfLoad([ sprintf('NCM_0%02d',subID) '_Math' '.snirf']);
+
+[ sprintf('NCM_0%02d',subID) ]
+
+procResult.mlActMan{1} = ones(size(snirf.GetMeasList,1),1);
+procResult.tInc{1}= ones(size(snirf.Get_t,1),1);
+
+
+mlActAuto = hmrR_PruneChannels(snirf.data, snirf.probe ,procResult.mlActMan , procResult.tInc, [1e-4 1e+4], 1, [0.0 40.0]);
+
+dod = hmrR_Intensity2OD( snirf.data );
+
+dod = hmrR_BandpassFilt(dod, 0.01, 0.5);
+
+nSV = 0.0;
+[dod, svs, nSV] = hmrR_PCAFilter( dod, mlActAuto, procResult.tInc, nSV );
+
+
+
+tMotion = 0.5;% Units of seconds.    Typical value ranges from 0.1 to 0.5.
+tMask = 1; %Units of seconds. Typical value ranges from 0.5 to 1
+STDEVthresh = 30;
+AMPthresh =  1;
+procResult.tIncAuto = hmrR_MotionArtifact(snirf.data, snirf.probe, procResult.mlActMan, mlActAuto, procResult.tInc, tMotion, tMask, STDEVthresh, AMPthresh);
+
+[tInc,tIncCh] = hmrR_MotionArtifactByChannel(dod, snirf.probe, procResult.mlActMan, mlActAuto, procResult.tInc, tMotion, tMask, STDEVthresh, AMPthresh);
+
+p = 0.99;
+FrameSize_sec = 10;
+dod = hmrR_MotionCorrectSpline(dod, procResult.mlActMan, tIncCh, p);
+%dod = hmrR_MotionCorrectSplineSG(dod, procResult.mlActMan, p, FrameSize_sec, 1)
+%data_dod = hmrR_MotionCorrectSpline(data_dod, mlAct, tIncCh, p, turnon)
+
+tRange =[-0 0];
+[procResult.stim, tRange] = hmrR_StimRejection(dod, snirf.stim, procResult.tIncAuto, procResult.tInc, tRange);
+
+dc = hmrR_OD2Conc( dod, snirf.probe, [5.6 4.6] );
+
+% data - this is the concentration data with dimensions #time points x [HbO/HbR/HbT] x #channels
+% stim - stimulation vector (# time points x #conditions)=1 at stim onset otherwise =0
+% probe - source detector stucture (units should be consistent with rhoSD_ssThresh)
+procResult.mlActAuto = mlActAuto;
+procResult.Aaux = [];
+rcMap = [];%snirf.aux;
+trange = [-2 25]; 
+glmSolveMethod = 1;
+idxBasis = 1;
+paramsBasis = [0.5 0.5];%[0.1 3.0 1.8 3.0];
+rhoSD_ssThresh = 15;
+flagNuisanceRMethod = 1;
+driftOrder = 0;
+c_vector = 0;
+[dcAvg, dcAvgStd, nTrials, dcNew, dcResid, dcSum2, beta, R, hmrstats] = hmrR_GLM(dc, procResult.stim, snirf.probe, procResult.mlActAuto, procResult.Aaux, procResult.tInc, rcMap, trange, glmSolveMethod, idxBasis, paramsBasis, rhoSD_ssThresh, flagNuisanceRMethod, driftOrder, c_vector);
+% [data_yavg, data_yavgstd, nTrials, data_ynew, data_yresid, data_ysum2, beta_blks, yR_blks, hmrstats] = ...
+% hmrR_GLM(data_y, stim, probe, mlActAuto, Aaux, tIncAuto, rcMap, trange, glmSolveMethod, idxBasis, paramsBasis, rhoSD_ssThresh, flagNuisanceRMethod, driftOrder, c_vector)
+
+
+result = dcAvg.GetDataTimeSeries('reshape');
+
+% hh1 = figure; %Array figure
+% plotProbe_old(squeeze(result(:,:,:,1)), dcAvg.time, snirf.Get_SD, hh1, [], [1 1]); % the plotProbe_old is the plotProbe from Homer2
+
+% hh1 = figure; %Array figure
+% plotProbe_old(squeeze(result(:,:,:,2)), dcAvg.time, snirf.Get_SD, hh1, [], [1 1]); % the plotProbe_old is the plotProbe from Homer2
+
+
+coi = sort([1 2 3 4 9 10 11 38 30 31 32 34 13 14 15 24 33 35 46 47 23 ...
+25 27 28 5 6 16 17 19 29 12 39 40 41 42 44 18 20 21 45 26 43 50 51]);
+result(result==0)=NaN;
+V_low_O{subID} = squeeze(result(:,1,:,1));
+V_high_O{subID} = squeeze(result(:,1,:,2));
+T_low_O{subID} = squeeze(result(:,1,:,3));
+T_high_O{subID} = squeeze(result(:,1,:,4));
+I_low_O{subID} = squeeze(result(:,1,:,5));
+I_high_O{subID} = squeeze(result(:,1,:,6));
+
+V_low_D{subID} = squeeze(result(:,2,:,1));
+V_high_D{subID} = squeeze(result(:,2,:,2));
+T_low_D{subID} = squeeze(result(:,2,:,3));
+T_high_D{subID} = squeeze(result(:,2,:,4));
+I_low_D{subID} = squeeze(result(:,2,:,5));
+I_high_D{subID} = squeeze(result(:,2,:,6));
+
+V_low_T{subID} = squeeze(result(:,3,:,1));
+V_high_T{subID} = squeeze(result(:,3,:,2));
+T_low_T{subID} = squeeze(result(:,3,:,3));
+T_high_T{subID} = squeeze(result(:,3,:,4));
+I_low_T{subID} = squeeze(result(:,3,:,5));
+I_high_T{subID} = squeeze(result(:,3,:,6));
+
+X1 = nan(size(squeeze(result(:,1,:,1))));
+X2 = nan(size(squeeze(result(:,1,:,2))));
+X3 = nan(size(squeeze(result(:,1,:,3))));
+X4 = nan(size(squeeze(result(:,1,:,4))));
+X5 = nan(size(squeeze(result(:,1,:,5))));
+X6 = nan(size(squeeze(result(:,1,:,6))));
+
+m = 1; %oxy
+
+ for n = 1:52;
+    X1(:,n) = squeeze(result(:,m,n,1)) * 1000000;
+    X1(X1==0)=NaN;
+    [maxValues(n), rowIndices(n)] = max(X1(30:250,n));
+    if rowIndices(n) < 50;
+        rowIndices(n) = 50;
+    end
+    Y1(n) = nanmean(X1(rowIndices(n)-10:rowIndices(n)+10,n));
+ end
+
+  VL_ind{subID} = rowIndices;
+
+
+ for n = 1:52;
+    X2(:,n) = squeeze(result(:,m,n,2)) * 1000000;
+    X2(X2==0)=NaN;
+    [maxValues(n), rowIndices(n)] = max(X2(30:250,n));
+    if rowIndices(n) < 50;
+        rowIndices(n) = 50;
+    end
+    Y2(n) = nanmean(X2(rowIndices(n)-10:rowIndices(n)+10,n));
+ end
+
+   VH_ind{subID} = rowIndices;
+
+ for n = 1:52;
+    X3(:,n) = squeeze(result(:,m,n,3)) * 1000000;
+    X3(X3==0)=NaN;
+    [maxValues(n), rowIndices(n)] = max(X3(30:250,n));
+    if rowIndices(n) < 50;
+        rowIndices(n) = 50;
+    end
+    Y3(n) = nanmean(X3(rowIndices(n)-10:rowIndices(n)+10,n));
+ end
+
+    TL_ind{subID} = rowIndices;
+
+ 
+ 
+ 
+ for n = 1:52;
+    X4(:,n) = squeeze(result(:,m,n,4)) * 1000000;
+    X4(X4==0)=NaN;
+    [maxValues(n), rowIndices(n)] = max(X4(30:250,n));
+    if rowIndices(n) < 50;
+        rowIndices(n) = 50;
+    end
+    Y4(n) = nanmean(X4(rowIndices(n)-10:rowIndices(n)+10,n));
+ end
+
+     TH_ind{subID} = rowIndices;
+
+ 
+ 
+ for n = 1:52;
+    X5(:,n) = squeeze(result(:,m,n,5)) * 1000000;
+    X5(X5==0)=NaN;
+    [maxValues(n), rowIndices(n)] = max(X5(30:250,n));
+    if rowIndices(n) < 50;
+        rowIndices(n) = 50;
+    end
+    Y5(n) = nanmean(X5(rowIndices(n)-10:rowIndices(n)+10,n));
+ end
+
+      IL_ind{subID} = rowIndices;
+
+ 
+ 
+ for n = 1:52;
+    X6(:,n) = squeeze(result(:,m,n,6)) * 1000000;
+    X6(X6==0)=NaN;
+    [maxValues(n), rowIndices(n)] = max(X6(30:250,n));
+    if rowIndices(n) < 50;
+        rowIndices(n) = 50;
+    end
+    Y6(n) = nanmean(X1(rowIndices(n)-10:rowIndices(n)+10,n));
+ end
+
+       IH_ind{subID} = rowIndices;
+
+ 
+ 
+ VL{subID} = Y1;
+ VH{subID} = Y2;
+ TL{subID} = Y3;
+ TH{subID} = Y4;
+ IL{subID} = Y5;
+ IH{subID} = Y6;
+
+end
+
+
+VL = cell2mat(VL');
+VH = cell2mat(VH');
+TL = cell2mat(TL');
+TH = cell2mat(TH');
+IL = cell2mat(IL');
+IH = cell2mat(IH');
+
+
+
+VL = VL(:,coi);
+VH = VH(:,coi);
+TL = TL(:,coi);
+TH = TH(:,coi);
+IL = IL(:,coi);
+IH = IH(:,coi);
